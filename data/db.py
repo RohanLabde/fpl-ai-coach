@@ -2563,10 +2563,64 @@ def get_player_upcoming_fixtures(player_id, limit=5):
     }
 
 
-def get_team_fixture_horizon(horizon=5, limit=10):
+def get_team_fixture_horizon(horizon=5, limit=10, window="fixtures"):
     """Rank teams by the average FPL difficulty of their next fixtures."""
-    horizon = max(1, min(int(horizon), 8))
+    horizon = max(1, min(int(horizon), 10 if window == "gameweeks" else 8))
     limit = max(1, min(int(limit), 15))
+    if window not in {"fixtures", "gameweeks"}:
+        raise ValueError("window must be fixtures or gameweeks")
+    if window == "gameweeks":
+        rows = _read_dataframe(
+            """
+            WITH next_round AS (
+                SELECT MIN(gameweek) AS first_gw
+                FROM public.fpl_fixtures
+                WHERE gameweek IS NOT NULL AND kickoff_time >= now()
+                  AND COALESCE(finished, false) = false
+            ), teams AS (
+                SELECT DISTINCT team_id, team_name
+                FROM public.fpl_live_player_snapshots
+                WHERE snapshot_at = (SELECT MAX(snapshot_at) FROM public.fpl_live_player_snapshots)
+                  AND team_id IS NOT NULL
+            ), team_fixtures AS (
+                SELECT home_team_id AS team_id, gameweek, kickoff_time,
+                       away_team_name AS opponent, home_difficulty AS fdr, 'H' AS venue
+                FROM public.fpl_fixtures
+                UNION ALL
+                SELECT away_team_id, gameweek, kickoff_time,
+                       home_team_name, away_difficulty, 'A'
+                FROM public.fpl_fixtures
+            ), rounds AS (
+                SELECT generate_series(first_gw, LEAST(first_gw + :horizon - 1, 38)) AS gameweek
+                FROM next_round WHERE first_gw IS NOT NULL
+            )
+            SELECT teams.team_name, MIN(rounds.gameweek) AS first_gameweek,
+                   MAX(rounds.gameweek) AS last_gameweek,
+                   COUNT(f.opponent) AS fixture_count,
+                   ROUND(AVG(f.fdr)::numeric, 2) AS average_fdr,
+                   SUM(CASE WHEN f.venue = 'H' THEN 1 ELSE 0 END) AS home_fixtures,
+                   SUM(CASE WHEN f.venue = 'A' THEN 1 ELSE 0 END) AS away_fixtures,
+                   STRING_AGG('GW' || rounds.gameweek || ': ' ||
+                     COALESCE(f.opponent || ' (' || f.venue || ', FDR ' ||
+                              COALESCE(f.fdr::text, 'unknown') || ')', 'Blank'),
+                     ', ' ORDER BY rounds.gameweek, f.kickoff_time, f.opponent) AS upcoming_fixtures,
+                   COUNT(DISTINCT rounds.gameweek) - COUNT(DISTINCT f.gameweek) AS blank_gameweeks,
+                   COUNT(f.opponent) - COUNT(DISTINCT f.gameweek) AS extra_fixtures
+            FROM teams CROSS JOIN rounds
+            LEFT JOIN team_fixtures f ON f.team_id = teams.team_id AND f.gameweek = rounds.gameweek
+            GROUP BY teams.team_id, teams.team_name
+            ORDER BY average_fdr ASC NULLS LAST, teams.team_name
+            LIMIT :limit
+            """,
+            {"horizon": horizon, "limit": limit},
+        )
+        return {
+            "source": "fpl_fixtures and latest live team snapshot",
+            "horizon": horizon,
+            "window": window,
+            "ranking_basis": "lowest average official FPL difficulty per scheduled fixture",
+            "rows": _records(rows),
+        }
     rows = _read_dataframe(
         """
         WITH team_fixtures AS (

@@ -148,7 +148,9 @@ def route_fpl_question(question):
         }
 
     asks_about_team = "team" in normalized or "teams" in normalized
-    asks_about_fixtures = any(word in normalized for word in _TEAM_FIXTURE_WORDS)
+    asks_about_fixtures = any(word in normalized for word in _TEAM_FIXTURE_WORDS) or bool(
+        re.search(r"\bnext\s+\d{1,2}\s+game\s*weeks?\b", normalized)
+    )
     if asks_about_team and asks_about_fixtures and any(
         word in normalized for word in _EASY_FIXTURE_WORDS
     ):
@@ -156,7 +158,13 @@ def route_fpl_question(question):
         return {
             "intent": "team_fixture_horizon",
             "tool_name": "get_team_fixture_horizon",
-            "arguments": {"horizon": horizon, "limit": _requested_limit(normalized)},
+            "arguments": {
+                "horizon": horizon,
+                "limit": _requested_limit(normalized),
+                "window": "gameweeks" if re.search(
+                    r"\bnext\s+\d{1,2}\s+game\s*weeks?\b", normalized
+                ) else "fixtures",
+            },
             "reason": (
                 "The question asks for the easiest upcoming team fixture run, "
                 "ranked by average official FPL difficulty."

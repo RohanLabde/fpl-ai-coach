@@ -336,6 +336,30 @@ def _fallback_fixture_horizon_answer(result):
         "Lower FDR means an easier fixture run.",
         "",
     ]
+    if result.get("window") == "gameweeks":
+        lines = [
+            f"**Ranking basis: {basis}.**",
+            f"Gameweeks {rows[0].get('first_gameweek')}–{rows[0].get('last_gameweek')}; "
+            "starting with the earliest gameweek with a future scheduled fixture. "
+            "An in-progress gameweek includes all its scheduled fixtures.",
+            "Lower FDR means an easier fixture on average. Blanks do not lower FDR; "
+            "double gameweeks include each fixture. Unknown FDR values are excluded "
+            "from the average; unscheduled matches may change this view.",
+            "",
+            _markdown_table(
+                ["Rank", "Team", "Avg. FDR", "Fixtures", "Blank GWs", "Extra fixtures", "Schedule"],
+                [
+                    [rank, row.get("team_name", "Unknown team"),
+                     _format_value(row.get("average_fdr"), 2),
+                     _format_value(row.get("fixture_count"), 0),
+                     _format_value(row.get("blank_gameweeks"), 0),
+                     _format_value(row.get("extra_fixtures"), 0),
+                     row.get("upcoming_fixtures") or "—"]
+                    for rank, row in enumerate(rows, start=1)
+                ],
+            ),
+        ]
+        return "\n".join(lines)
     lines.append(
         _markdown_table(
             ["Rank", "Team", "Avg. FDR", "Home", "Away", "Next fixtures"],
@@ -1208,7 +1232,8 @@ def _answer_planned_question(client, model, question, messages, conversation_sta
     elif plan["intent"] == "team_fixture_horizon":
         result = _run_tool(
             "get_team_fixture_horizon",
-            {"horizon": plan["gameweeks"], "limit": plan["limit"]},
+            {"horizon": plan["gameweeks"], "limit": plan["limit"],
+             "window": "gameweeks" if plan["form_window"] == "gameweeks" else "fixtures"},
         )
         sources = ["get_team_fixture_horizon"]
     elif plan["intent"] == "team_strength":

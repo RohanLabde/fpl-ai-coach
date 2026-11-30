@@ -119,6 +119,17 @@ class FplQueryPlanTests(unittest.TestCase):
         self.assertEqual(plan["intent"], "team_fixture_horizon")
         self.assertEqual(plan["arguments"]["horizon"], 5)
 
+    def test_easiest_gameweeks_distinguishes_gameweeks_from_fixtures(self):
+        for question, window in (
+            ("Which teams have the easiest next 3 gameweeks", "gameweeks"),
+            ("Which teams have the easiest next three fixtures?", "matches"),
+        ):
+            with self.subTest(question=question):
+                plan = plan_fpl_question(None, None, question)
+                self.assertEqual(plan["intent"], "team_fixture_horizon")
+                self.assertEqual(plan["gameweeks"], 3)
+                self.assertEqual(plan["form_window"], window)
+
     def test_team_defence_route_uses_defensive_profile(self):
         plan = route_fpl_question("Which teams have the best defensive form?")
         self.assertEqual(plan["intent"], "team_strength")

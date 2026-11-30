@@ -221,7 +221,7 @@ def _plan_from_routed_question(question):
             arguments.get("gameweeks", arguments.get("horizon", 5)),
         ),
         "form_gameweeks": arguments.get("form_gameweeks", 3),
-        "form_window": "gameweeks",
+        "form_window": "gameweeks" if arguments.get("window") == "gameweeks" else "matches",
         "limit": arguments.get("limit", 10),
         "max_price": arguments.get("max_price"),
         "needs_clarification": False,
